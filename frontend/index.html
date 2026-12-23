@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><!--This ensures webpage can display special characters-->
+<title>RAG Knowledge Base</title>
+<style>
+    body{/* Targets main content of web page */
+        font-family: Arial,sans-serif; /*Arial font if doesnt work fall back sans-serif */
+        max-width: 700px;/* Max width of body*/
+        margin: 40px auto;/* Adds 40px of space to top and bottom and auto centers page horizontly*/
+        padding: 0 20px;/*Adds 20 pixels of internal padding to left and right sides of text */
+        color: #222 /* Sets color to dark grey*/
+    }
+    h1{/*Targets all Level 1 headings */
+        font-size: 22px;
+    }
+    section{/*Targets <section> content blocks */
+        margin-bottom: 40px;/* Adds 40 px of space below */        
+        padding-bottom: 20px;/* Adds 20 pixels of internal space at bottom*/
+        border-bottom: 1px solid #ddd/*Draw a light gray howizontal line 1 px thick at bottom of each section */
+    }
+    textarea,input[type="text"]{/*Targets multi-line text areas and single line text input fields*/
+        width: 100%; /* Stretch input fields to fill 100% of their container width*/
+        box-sizing: border-box;/*Padding and borders inside element total width so they dont flow outside*/
+        padding: 8px;/* Adds 8 px of inner spacing*/
+        font-size: 14px;
+    }
+    button{/*Targets all button elements */
+        margin-top: 8px;/*Adds 8px of space above button*/
+        padding:8px 16px;/*Adds 8px of padding to top/bottom and 16px of padding to left/right */
+        font-size:14px;
+        cursor: pointer;/* Changes mouse cursor to pointing hand when hovering over button*/
+    }
+    #answer-box,#upload-status{/* Targets elements with these ids*/
+        white-space: pre-wrap;/* pre-wrap preserves line breaks and spaces in text while still wrapping to container*/
+        margin-top: 12px; /* Adds 12 px of space above these boxes*/
+        padding: 12px; /* Adds 12 px of internal padding around content of boxes*/
+        background: #f5f5f5;/* Sets light gray background*/
+        border-radius: 4px;/* Rounds corner of boxes with 4 px radius*/
+        min-height: 20px;/* Ensures boxes remain at least 20 px height even when empty*/
+
+    }
+    #document-list{/* Targets element with this id*/ 
+        padding-left: 20px;/* Left padding 20 px*/
+    }
+</style>
+</head>
+<body>
+<h1>RAG Knowledge Base</h1>
+<section>
+    <h2>Ask a question</h2>
+    <textarea id="question-input" rows="3" placeholder="Ask something about your documents"></textarea>
+    <!--Textarea is multi-line box with 3 rows and placeholder shows hint within box-->
+    <br>
+    <button onclick="askQuestion()">Ask</button><!--Click of button runs askQuestion() javascript function-->
+    <div id="answer-box"></div><!--Empty container named answer box where javascript will add response-->
+</section>
+<section>
+    <h2>Add a document</h2>
+    <input type="file" id = "file-input"><!--Automatically creates a button for choosing files for upload-->
+    <br>
+    <button onclick="uploadDocument()">Upload</button><!--Creates a button and clicking on it triggers uploadDocument() javascript function-->
+    <div id="upload-status"></div><!--Empty container named upload-status where we will add response-->
+</section>
+<section>
+    <h2>Documents in the knowledge base</h2>
+    <button onclick="loadDocuments()">Refresh list</button><!--Click of button runs loadDocuments() javascript function-->
+    <ul id="document-list"></ul><!--Empty unordered list javascript will automatically add list items -->
+
+</section>
+<section>
+    <h2>Reset Database</h2>
+    <button onclick="resetDatabase()" style="background-color: #ff4444; color:white; padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">
+        Reset Knowledge Base<!--Execute javascript function resetDatabse()-->
+    </button>
+</section>
+<script>
+//This is javascript
+async function request(url,options){//Asynchronous function named request with url and options as parameters
+    const response = await fetch(url,options)// fetch is a built in function used to send request with provided url and options
+    // and we await till we get response, const means constant
+    let data = null;//let is used to declare a variable, var is old not recommended to use now
+    try{
+        data = await response.json()//Reads server response and converts it into JSON storing in variable(its async)
+    } 
+    catch (e){
+        // Leaving this empty leaves room for looking at type of error and taking appropriate action rather than straight up crashing the function
+    }
+    if (!response.ok){//If response has some error, .ok is a property of response
+        let errorMessage = data && (data.error || data.detail);//If data is not null we look for error or detail in data(error and detail are keys in data object) but if its null
+        // it will cause error because data is null so we use && which acts like short circuit data &&, data is null so code is skipped right there no looking for keys in a null object.
+        //If data is not null it will errorMessage will pickup data.error first if its not there or null then data.detail as fallback.
+        if (errorMessage && typeof errorMessage!=="string"){
+            errorMessage = JSON.stringify(errorMessage);//if errorMessage is not null and errorMessage is not string convert it into string
+        }
+        throw new Error(errorMessage || "Server returned status" + response.status);//if there was something in errorMessage throw it as error or if not then response.status
+    }
+    if (data === null){//Javascript use === for strict equal == convert types and then compare 5 == "5" is true!
+    throw new Error("Server sent a reply that could not be read.");
+    }
+    return data; //If everything is fine just return data
+}
+async function resetDatabase(){
+    if(!confirm("Are you sure you want to delete documents and reset database")){//If the user didnt click ok button and click cancel
+        //get out of function and return(exit)
+        return;
+    }
+    try{
+        const result = await request("/api/reset",{method:"POST"});
+        if (result.error){//looking for key called error in result
+            alert("Error resetting database:" + result.error);//alert shows a popup type of message
+            return;//return gets us out of function
+        }
+        alert("Database successfully reset! You can now ingest new documents");
+        loadDocuments();
+    }
+    catch(error){
+        alert("Failed to reset:"+error.message);
+    }
+}
+async function askQuestion(){
+    const input = document.getElementById("question-input");//searches for an element named question-input on page and get its data
+    const question = input.value.trim();//input.value grabs actual value,.trim() removes spaces from front and end
+    if(!question){
+        return;//exit function if there is no question
+    }
+    const answerBox = document.getElementById("answer-box");
+    answerBox.textContent = "Thinking...";//This finds area of webpage with ID answer box and change its content to Thinking...
+    try{
+        const result = await request("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:question}),});
+        //Sending a POST request containing the question through request function, JSON.stringify convert converts the JS object { question: question } (key "question" mapped to the user's string) into a JSON string like '{"question":"What is X?"}'
+        //Content-Type: application/json tells FastAPI this is json rather than default text/plain
+        //result is basically python dict output converted to json
+        if (result.error){//When there is an error mcp tool automatically add error key in javascript we read like result.error
+            // and not result["sources"]
+            answerBox.textContent = "Error: "+result.error;
+            return;
+        }
+        let text = result.answer;//answer is key of result dictionary from python output
+        //'sources' contain only chunks the answer cited.
+        if (result.sources && result.sources.length>0){
+            //sources is also a key of the dictionary
+            //First check if result.sources exist if no then short circuit if yes then check if length>0
+            text+="\n\nSources:";
+            for (const source of result.sources){
+                //loops through every item in result.sources,Even though source uses const, JavaScript creates a brand-new source variable on each pass of the loop..
+                text+="\n- "+source.document + "(chunk " +source.chunk_index+")";
+
+            }
+    }
+    answerBox.textContent = text;   
+} catch(error) {
+    answerBox.textContent = "Error:" + error.message;
+}
+}
+async function uploadDocument(){
+    const fileInput = document.getElementById("file-input");//finds element with file-input as id
+    const file = fileInput.files[0];//Unlike a text box where you read .value, a file picker stores selected files in a list-like property called .files (because an input can allow multiple files). 
+    //Grabbing index [0] gets the actual File object—containing the raw bytes, file size, and filename—for the first selected file. 
+    //If the user hasn't picked anything yet, fileInput.files[0] evaluates to undefined.
+    const statusBox = document.getElementById("upload-status")
+    if(!file){
+        statusBox.textContent = "Choose a file first.";
+        return;
+    }
+    const formData = new FormData();
+    //Creates a new FormData object (new is how JavaScript instantiates a class).
+    // Standard JSON only handles text, numbers, 
+    // and lists—it cannot easily carry raw binary files like PDFs. FormData packages binary files
+    formData.append("file",file);
+    //Attaches the binary File object under the field name "file".
+    //This exact string matters: it must match the parameter name in your FastAPI route async def upload_documents(file: UploadFile): in app.py
+    statusBox.textContent = "Uploading and indexing..."
+    try{
+        const result = await request("/api/documents",{method:"POST",body: formData,});
+        //Unlike askQuestion(), there is no headers object here. Because body is a FormData instance (not a string),
+        // fetch() automatically sets Content-Type: multipart/form-data; boundary=----... 
+        // with a unique boundary marker separating the file bytes. FastAPI reads that boundary to populate file: UploadFile and file.filename.
+        if (result.error){// This picksup soft errors if we receive dictionary containing key error from mcp
+            statusBox.textContent ="Error: " +result.error;
+            return;
+        }
+        statusBox.textContent = result.message + " ( " + result.chunks_added + "chunks added)";
+        loadDocuments();//Calls another function in index.html to immediately re-fetch and redraw 
+        //the list of documents on the page so the newly uploaded file appears without requiring a manual browser refresh
+    }
+    catch (error) {
+        statusBox.textContent = "Error: " + error.message;
+    }
+    }
+async function loadDocuments(){
+    const list = document.getElementById("document-list");
+    list.innerHTML = "";
+    //Wipes out everything currently inside that list before fetching fresh data. Remember how uploadDocument() calls loadDocuments() right after an upload finishes?
+    //  Without this reset line, every new upload would append a duplicate copy of the entire document list underneath the old one. 
+    // Setting .innerHTML to an empty string is safe here because we are clearing HTML, not injecting untrusted user text.
+    try {
+        const result = await request("/api/documents");
+        //There is no second options argument. Earlier, request(url, options) passed options straight into fetch(url, options). 
+        // When we leave options out, JavaScript passes undefined, and fetch() defaults to an HTTP GET request with no body or headers.
+        if (result.error){
+            list.textContent = "Error: "+result.error;
+            return;
+        }
+        if (!result.documents || result.documents.length ===0){
+            //Uses short-circuit OR (||) to bail out early if either condition is true. !result.documents — 
+            // The "documents" key is missing, null, or undefined. 
+            //Because || stops as soon as the left side is true, JavaScript never tries to read .length on an undefined value.
+            list.textContent = "No documents yet.";
+            return;
+        }
+        for (const name of result.documents){
+            const item = document.createElement("li");
+            //Creates a brand-new <li></li> (list item) element in memory. 
+            // At this exact line, it does not exist on the visible webpage yet.
+            item.textContent = name;
+            //Places the filename safely inside that <li> as plain text (equivalent to <li>report.pdf</li>). Using .textContent
+            list.appendChild(item);//Physically attaches that <li> as the last child inside list (document-list), making it appear on screen.
+            //We can simply iterate over result.document and add it to list but it will smash it together into 1 line so we sort of created a box
+            //added things to it and added box to list   
+        }
+    } catch(error){
+    list.textContent = "Error: "+error.message;
+    }
+}    
+window.onload = loadDocuments;
+//window represents the entire browser tab, and .onload is a built-in hook that fires automatically the instant the HTML page finishes loading.
+//There are NO parentheses () after loadDocuments because:
+//window.onload = loadDocuments hands the browser a reference to the function, telling it: "Run this later, once the page is ready."
+//If we wrote window.onload = loadDocuments(), JavaScript would execute loadDocuments immediately before the HTML elements might even exist, and then assign its return value (a Promise) to window.onload—which breaks the auto-load hook.
+</script>
+</body>    
+</html>
+
+

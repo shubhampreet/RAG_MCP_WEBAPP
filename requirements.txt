@@ -1,0 +1,11 @@
+anthropic
+voyageai
+chromadb
+rank_bm25
+sentence-transformers
+pymupdf
+python-dotenv
+fastapi
+uvicorn
+python-multipart
+mcp<2
